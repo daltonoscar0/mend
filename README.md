@@ -594,6 +594,18 @@ python -m mend.surprisal --data data/swda_all.jsonl --shuffle --limit 20000 \
 
 # 7. run the model over your own text
 mend-clean "um send the the report to john no wait sarah by friday"
+
+# 8. the real-audio pilot. Needs ffmpeg and the optional extra:
+#    uv pip install -e ".[dev,asr]"
+#    Recordings go in data/asr/raw/ and are never committed; see the README there.
+python -m mend.asr_model                 # what normalise() does to Whisper output
+python -m mend.asr_audio                 # 16 kHz mono, clap alignment, boundaries
+python -m mend.asr_whisper               # transcribe both devices
+python -m mend.asr_eval --report outputs/asr_pilot.md
+#   the plumbing, on synthetic speech from macOS `say`, before recording anything
+python -m mend.asr_dryrun
+#   one file in, transcript and cleanup out
+mend-asr-demo recording.m4a
 ```
 
 Every stage is seeded and re-runnable. Do not run the surprisal pass next to
@@ -617,7 +629,16 @@ mend/train.py          seq2seq fine-tune, synthetic pairs with real speech mixed
 mend/evaluate.py       the results table, one row per system per set
 mend/surprisal.py      per-token surprisal and the figures
 mend/clean.py          the mend-clean command, for running the model over text
+mend/asr_numbers.py    spoken and written numbers into one form, for scoring
+mend/asr_audio.py      two recordings -> 16 kHz mono, clap alignment, boundaries
+mend/asr_whisper.py    Whisper over the segmented recordings
+mend/asr_model.py      fetch the published model; what normalise() does to its input
+mend/asr_eval.py       the pilot's buckets, price survival and over-deletion
+mend/asr_demo.py       mend-asr-demo: one audio file in, transcript and cleanup out
+mend/asr_dryrun.py     the whole pilot on synthetic speech, as a plumbing test
 data/hard_set.jsonl    100 hand-written hard cases
+data/asr/script.jsonl  the 30-line recording script, with repair spans and prices
+data/asr/script.md     the same script, large print, to read from
 outputs/synthetic_only/model  trained on injected pairs alone
 outputs/mixed/model           trained with 25k real utterances mixed in
 outputs/model          symlink to whichever of the two mend-clean should use
