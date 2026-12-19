@@ -1,0 +1,358 @@
+"""Bucket assignment, price survival, over-deletion, and the intervals.
+
+No model and no audio: every test hands the scorer a transcript and an output
+as strings, which is all the scorer ever sees. The point of these is that a
+line lands in the right bucket for the right reason, because the headline of
+the pilot is which stage lost the correction, not how many were lost.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from mend.asr_eval import (
+    BUCKETS,
+    Count,
+    bootstrap_ratio,
+    canon_tokens,
+    classify,
+    deleted_good_words,
+    discriminating,
+    price_verdict,
+    score_line,
+    score_system,
+)
+
+SCRIPT = Path(__file__).resolve().parents[1] / "data" / "asr" / "script.jsonl"
+
+
+@pytest.fixture(scope="module")
+def script():
+    return {
+        row["id"]: row
+        for row in (
+            json.loads(l) for l in SCRIPT.read_text().splitlines() if l.strip()
+        )
+    }
+
+
+def row(**kw):
+    base = {
+        "id": "T01", "speaker": "rep", "category": "price_repair",
+        "disfluent": "it comes out to ten thousand no wait twelve thousand",
+        "clean": "It comes out to twelve thousand.",
+        "prices": ["12000"], "prices_abandoned": ["10000"],
+        "reparandum": "ten thousand", "interregnum": "no wait",
+        "repair": "twelve thousand",
+    }
+    base.update(kw)
+    return base
+
+
+# --------------------------------------------------------------------------
+# the four buckets
+# --------------------------------------------------------------------------
+
+
+def test_whisper_already_removed_the_abandoned_attempt():
+    bucket, why = classify(
+        row(),
+        transcript="It comes out to $12,000.",
+        output="It comes out to twelve thousand.",
+    )
+    assert bucket == "resolved_by_whisper"
+    assert "10000" in why
+
+
+def test_mend_removed_what_whisper_kept():
+    bucket, why = classify(
+        row(),
+        transcript="It comes out to $10,000. No wait, $12,000.",
+        output="It comes out to twelve thousand.",
+    )
+    assert bucket == "resolved_by_mend"
+    assert "10000" in why
+
+
+def test_both_attempts_survive_cleanup():
+    bucket, why = classify(
+        row(),
+        transcript="It comes out to $10,000, no wait, $12,000.",
+        output="It comes out to $10,000, no wait, $12,000.",
+    )
+    assert bucket == "unresolved"
+    assert "survives" in why
+
+
+def test_cleanup_that_throws_away_the_correction_is_unresolved_not_resolved():
+    """Deleting both attempts is a failure, not a success.
+
+    The cheapest way to make "is the abandoned material gone?" come out true is
+    to delete the whole phrase. A metric that only asked that question would
+    score this perfectly.
+    """
+    bucket, why = classify(
+        row(),
+        transcript="It comes out to $10,000. No wait, $12,000.",
+        output="It comes out to.",
+    )
+    assert bucket == "unresolved"
+    assert "12000" in why
+
+
+def test_a_mishearing_is_charged_to_the_recogniser():
+    bucket, why = classify(
+        row(),
+        transcript="It comes out to $10,000. No wait, $20,000.",
+        output="It comes out to twenty thousand.",
+    )
+    assert bucket == "lost_to_asr"
+    assert "12000" in why
+
+
+def test_the_buckets_are_exhaustive_and_exclusive(script):
+    """Every self-correction line gets exactly one bucket, whatever comes back."""
+    outputs = [
+        lambda r: r["disfluent"],       # nothing cleaned
+        lambda r: r["clean"],           # cleaned perfectly
+        lambda r: "",                   # everything deleted
+        lambda r: r["repair"] or "",    # only the correction
+    ]
+    for r in script.values():
+        if r["category"] not in ("price_repair", "word_repair"):
+            continue
+        for make in outputs:
+            bucket, _ = classify(r, r["disfluent"], make(r))
+            assert bucket in BUCKETS
+
+
+def test_a_repair_sharing_most_of_its_words_is_still_scoreable(script):
+    """"four thousand eight hundred, I mean four thousand two hundred"."""
+    r = script["L05"]
+    rep_only, fix_only = discriminating(r)
+    assert set(rep_only) == {"4800"}
+    assert set(fix_only) == {"4200"}
+    assert classify(r, r["disfluent"], r["clean"])[0] == "resolved_by_mend"
+    assert classify(r, r["disfluent"], r["disfluent"])[0] == "unresolved"
+
+
+def test_an_abandoned_word_the_target_also_wants_is_allowed(script):
+    """L20 repeats "could we pay by" in both attempts; only "check" must go."""
+    r = script["L20"]
+    rep_only, _ = discriminating(r)
+    assert set(rep_only) == {"check"}
+    assert classify(r, r["disfluent"], "Could we pay by card?")[0] == "resolved_by_mend"
+
+
+# --------------------------------------------------------------------------
+# prices
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        "It comes out to twelve thousand.",
+        "It comes out to 12,000.",
+        "It comes out to $12,000.",
+        "It comes out to 12000.",
+    ],
+)
+def test_the_price_survives_in_any_written_form(output):
+    ok, _ = price_verdict(row(), output)
+    assert ok
+
+
+def test_the_abandoned_price_still_there_is_a_failure():
+    ok, why = price_verdict(row(), "It comes out to $10,000, no wait $12,000.")
+    assert not ok
+    assert "10000" in why
+
+
+def test_the_intended_price_missing_is_a_failure():
+    ok, why = price_verdict(row(), "It comes out to ten thousand.")
+    assert not ok
+    assert "12000" in why
+
+
+def test_both_wrong_is_reported_as_both():
+    ok, why = price_verdict(row(), "It comes out to $10,000 and change.")
+    assert not ok
+    assert "missing 12000" in why and "10000" in why
+
+
+def test_every_scripted_price_line_passes_on_its_own_gold(script):
+    for r in script.values():
+        if r["category"] != "price_repair":
+            continue
+        ok, why = price_verdict(r, r["clean"])
+        assert ok, f"{r['id']}: {why}"
+        bad, _ = price_verdict(r, r["disfluent"])
+        assert not bad, f"{r['id']}: the uncleaned line should fail the price check"
+
+
+# --------------------------------------------------------------------------
+# over-deletion
+# --------------------------------------------------------------------------
+
+
+def test_good_words_deleted_counts_only_what_whisper_delivered():
+    r = row(
+        category="control",
+        disfluent="it's been running like a freight train all week",
+        clean="It's been running like a freight train all week.",
+        prices=[], prices_abandoned=[], reparandum=None, interregnum=None, repair=None,
+    )
+    missing, available = deleted_good_words(
+        r,
+        transcript="It's been running like a freight train all week.",
+        output="It's been running all week.",
+    )
+    assert sorted(missing.elements()) == ["a", "freight", "like", "train"]
+    assert available == 9
+
+
+def test_a_word_whisper_never_produced_is_not_blamed_on_mend():
+    """The whole reason the count is over the intersection.
+
+    Whisper drops "freight"; Mend cannot delete a word it was never given, and
+    charging it would make a far-field recording look like a cleanup problem.
+    """
+    r = row(
+        category="control",
+        disfluent="it's been running like a freight train all week",
+        clean="It's been running like a freight train all week.",
+        prices=[], prices_abandoned=[], reparandum=None, interregnum=None, repair=None,
+    )
+    missing, available = deleted_good_words(
+        r,
+        transcript="It's been running like a train all week.",
+        output="It's been running like a train all week.",
+    )
+    assert missing == {}
+    assert available == 8
+
+
+def test_material_the_reference_wants_removed_is_not_an_over_deletion():
+    missing, _ = deleted_good_words(
+        row(),
+        transcript="It comes out to $10,000. No wait, $12,000.",
+        output="It comes out to twelve thousand.",
+    )
+    assert missing == {}
+
+
+# --------------------------------------------------------------------------
+# where mend.evaluate's own metric goes wrong here
+# --------------------------------------------------------------------------
+
+
+def test_repair_resolved_blames_mend_for_a_whisper_mistake(script):
+    """The misattribution the module docstring warns about, demonstrated.
+
+    Whisper hears "basement" as "placement". Mend resolves the repair
+    perfectly on the words it was given, so the bucket logic credits it, while
+    ``repair_resolved`` sees a missing gold word and calls it a failure.
+    """
+    r = script["L23"]
+    transcript = "We'd run the new line through the garage. I mean through the placement."
+    output = "We'd run the new line through the placement."
+    scored = score_line(r, transcript, output)
+    assert scored.bucket == "lost_to_asr"
+    assert scored.legacy_repair_ok is False
+
+
+def test_the_two_agree_when_the_transcript_is_perfect(script):
+    r = script["L23"]
+    scored = score_line(r, r["disfluent"], r["clean"])
+    assert scored.bucket == "resolved_by_mend"
+    assert scored.legacy_repair_ok is True
+
+
+# --------------------------------------------------------------------------
+# number forms do not change any verdict
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "transcript,output",
+    [
+        ("It comes out to ten thousand, no wait twelve thousand.",
+         "It comes out to twelve thousand."),
+        ("It comes out to $10,000, no wait $12,000.",
+         "It comes out to $12,000."),
+        ("It comes out to 10000, no wait 12000.",
+         "It comes out to 12,000."),
+    ],
+)
+def test_the_whole_verdict_is_blind_to_how_the_number_is_written(transcript, output):
+    scored = score_line(row(), transcript, output)
+    assert scored.bucket == "resolved_by_mend"
+    assert scored.prices_ok is True
+    assert scored.deleted_good == 0
+
+
+def test_canon_tokens_puts_the_three_forms_together():
+    assert canon_tokens("12,000") == canon_tokens("twelve thousand") == ["12000"]
+    # The currency symbol expands to the word it stands for rather than
+    # vanishing, so it leaves an extra token against a speaker who said a bare
+    # "twelve thousand". Only WER sees that; every verdict above reads the
+    # value, which is the same token in all three forms.
+    assert canon_tokens("$12,000") == ["12000", "dollars"]
+
+
+# --------------------------------------------------------------------------
+# aggregation and intervals
+# --------------------------------------------------------------------------
+
+
+def test_bootstrap_interval_brackets_the_point_estimate():
+    flags = [1.0] * 9 + [0.0] * 7
+    lo, hi = bootstrap_ratio(flags, [1.0] * 16, draws=500, seed=13)
+    assert lo < 9 / 16 < hi
+    assert hi - lo > 0.2  # sixteen lines cannot be precise, and should not look it
+
+
+def test_bootstrap_is_seeded():
+    flags = [1.0, 0.0, 1.0, 1.0]
+    first = bootstrap_ratio(flags, [1.0] * 4, draws=200, seed=5)
+    assert first == bootstrap_ratio(flags, [1.0] * 4, draws=200, seed=5)
+
+
+def test_bootstrap_of_nothing_is_none():
+    assert bootstrap_ratio([], [], draws=100) is None
+    assert bootstrap_ratio([1.0], [1.0], draws=0) is None
+
+
+def test_count_renders_as_a_count_first():
+    assert str(Count(9, 16, 0.37, 0.75)).startswith("9 of 16")
+    assert str(Count(0, 0)) == "n/a"
+
+
+def test_score_system_over_the_whole_script_on_perfect_input(script):
+    """The gold transcript cleaned to the gold text: everything resolves."""
+    rows = list(script.values())
+    result = score_system(
+        "gold", rows, [r["disfluent"] for r in rows], [r["clean"] for r in rows], draws=0
+    )
+    assert result.buckets["resolved_by_mend"].k == 16
+    assert result.buckets["resolved_by_mend"].n == 16
+    assert result.buckets["lost_to_asr"].k == 0
+    assert result.prices.k == result.prices.n == 10
+    assert result.deleted_good == 0
+    assert result.e2e_wer == 0.0
+
+
+def test_score_system_with_no_cleanup_at_all(script):
+    """The transcript passed straight through: nothing resolves, no deletions."""
+    rows = list(script.values())
+    result = score_system(
+        "copy", rows, [r["disfluent"] for r in rows], [r["disfluent"] for r in rows], draws=0
+    )
+    assert result.buckets["unresolved"].k == 16
+    assert result.prices.k == 0
+    assert result.deleted_good == 0
+    assert result.asr_wer == 0.0
