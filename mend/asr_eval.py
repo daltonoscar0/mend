@@ -339,6 +339,10 @@ def _count(flags: Sequence[bool], draws: int, seed: int) -> Count:
 class SystemScore:
     label: str
     lines: List[LineScore]
+    #: False for the Whisper-only columns, where the output *is* the transcript.
+    #: Their over-deletion count is structurally zero, and printing it as a zero
+    #: would read as "Mend deleted nothing" rather than "Mend never ran".
+    has_cleanup: bool = True
     buckets: Dict[str, Count] = field(default_factory=dict)
     legacy_repair: Optional[Count] = None
     prices: Optional[Count] = None
@@ -361,9 +365,10 @@ def score_system(
     outputs: Sequence[str],
     draws: int = 2000,
     seed: int = 13,
+    has_cleanup: bool = True,
 ) -> SystemScore:
     lines = [score_line(r, t, o) for r, t, o in zip(rows, transcripts, outputs)]
-    out = SystemScore(label=label, lines=lines)
+    out = SystemScore(label=label, lines=lines, has_cleanup=has_cleanup)
 
     repairs = [ls for ls in lines if ls.bucket is not None]
     for bucket in BUCKETS:
@@ -476,13 +481,17 @@ def render(
     row("**prices correct**", [f"**{s.prices}**" for s in systems])
     row(
         "good words deleted by Mend",
-        [f"{s.deleted_good} of {s.good_words}" for s in systems],
+        [f"{s.deleted_good} of {s.good_words}" if s.has_cleanup else "--" for s in systems],
     )
     row(
         f"&nbsp;&nbsp;of which on the {n_control} controls",
-        [f"{s.deleted_control} of {s.good_control}" for s in systems],
+        [f"{s.deleted_control} of {s.good_control}" if s.has_cleanup else "--"
+         for s in systems],
     )
-    row("lines with any deletion", [str(s.lines_with_deletion) for s in systems])
+    row(
+        "lines with any deletion",
+        [str(s.lines_with_deletion) if s.has_cleanup else "--" for s in systems],
+    )
     row("WER, transcript against what was said", [_wer(s.asr_wer, s.asr_wer_ci) for s in systems])
     row("WER, output against what was meant", [_wer(s.e2e_wer, s.e2e_wer_ci) for s in systems])
     row("exact match", [str(s.exact) for s in systems])
@@ -593,7 +602,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         systems.append(
             score_system(
                 f"Whisper only ({name})", rows, transcripts[name], transcripts[name],
-                args.bootstrap, args.seed,
+                args.bootstrap, args.seed, has_cleanup=False,
             )
         )
     for name in args.devices:
