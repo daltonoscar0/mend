@@ -221,7 +221,18 @@ def envelope_lag(
     keep = np.abs(lags) <= limit
     corr, lags = corr[keep], lags[keep]
     best = int(np.argmax(corr))
-    return float(lags[best] * HOP), float(corr[best])
+    # Sub-frame refinement. The envelope is sampled every 10 ms, and the drift
+    # across a three-minute take is a few tens of milliseconds, so rounding the
+    # peak to the nearest frame would quantise the answer to within a factor of
+    # its own size. Fitting a parabola to the peak and its two neighbours is the
+    # standard fix and costs three multiplications.
+    offset = 0.0
+    if 0 < best < len(corr) - 1:
+        left, mid, right = float(corr[best - 1]), float(corr[best]), float(corr[best + 1])
+        denom = left - 2.0 * mid + right
+        if denom != 0:
+            offset = max(-0.5, min(0.5, 0.5 * (left - right) / denom))
+    return float((lags[best] + offset) * HOP), float(corr[best])
 
 
 @dataclass
@@ -233,6 +244,11 @@ class Drift:
     corr_start: float
     corr_end: float
     span: float
+    #: Time between the two measurement windows, which is shorter than the take
+    #: by one window length. Dividing the drift by the whole take instead
+    #: understates the rate by that ratio -- on a three-minute take measured
+    #: with 30-second windows, by about a fifth.
+    baseline: float = 0.0
 
     @property
     def drift(self) -> float:
@@ -240,7 +256,8 @@ class Drift:
 
     @property
     def ppm(self) -> float:
-        return (self.drift / self.span) * 1e6 if self.span else 0.0
+        divisor = self.baseline or self.span
+        return (self.drift / divisor) * 1e6 if divisor else 0.0
 
 
 def check_drift(
@@ -259,13 +276,20 @@ def check_drift(
     """
     c = close[clap_close:]
     f = far[clap_far:]
-    span = min(len(c), len(f)) / sr
+    n = min(len(c), len(f))
+    span = n / sr
     w = int(min(window, span / 2) * sr)
     if w < sr:
-        return Drift(0.0, 0.0, 0.0, 0.0, span)
+        return Drift(0.0, 0.0, 0.0, 0.0, span, 0.0)
+    # Both windows are indexed from the clap, which is the two recordings' only
+    # shared time origin. Taking the end window as ``c[-w:]`` and ``f[-w:]``
+    # instead looks equivalent and is not: a device whose clock runs fast
+    # produces a *shorter* post-clap array, by exactly the drift, so anchoring
+    # the window to the end of each array subtracts the quantity being
+    # measured and the check reports zero however badly the clocks disagree.
     lag_start, corr_start = envelope_lag(c[:w], f[:w], sr)
-    lag_end, corr_end = envelope_lag(c[-w:], f[-w:], sr)
-    return Drift(lag_start, lag_end, corr_start, corr_end, span)
+    lag_end, corr_end = envelope_lag(c[n - w : n], f[n - w : n], sr)
+    return Drift(lag_start, lag_end, corr_start, corr_end, span, (n - w) / sr)
 
 
 # --------------------------------------------------------------------------

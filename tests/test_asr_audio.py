@@ -248,6 +248,37 @@ def test_check_drift_catches_a_clock_running_fast():
     assert abs(drift.ppm) > 500
 
 
+def test_check_drift_still_sees_it_when_the_fast_device_ends_early():
+    """The regression test for the bug this check was written with.
+
+    A device whose clock runs fast produces a genuinely *shorter* recording, by
+    exactly the drift. Anchoring the end window to the end of each array instead
+    of to the clap therefore subtracts the quantity being measured, and the
+    check reports zero drift however badly the clocks disagree. The dry run
+    found this with a synthesised 200 ppm that came back as 0 ppm.
+    """
+    x = take([3.0] * 10)
+    ppm = 2000.0
+    # resampled the way a fast clock really behaves: same samples, fewer of them
+    n_out = int(len(x) / (1.0 + ppm / 1e6))
+    fast = np.interp(
+        np.linspace(0, len(x) - 1, n_out), np.arange(len(x)), x
+    ).astype("float32")
+    assert len(fast) < len(x)
+    drift = check_drift(x, fast, SR, 0, 0, window=8.0)
+    assert abs(drift.drift) > 0.01, "a shorter fast recording must still show drift"
+    assert abs(drift.ppm) > 500
+
+
+def test_envelope_lag_resolves_a_shift_finer_than_one_frame():
+    """A drift of a few tens of milliseconds needs better than 10 ms resolution."""
+    x = take([3.0] * 6)
+    shift = int(0.004 * SR)  # 4 ms, well under one hop
+    shifted = np.concatenate([np.zeros(shift, dtype="float32"), x])[: len(x)]
+    lag, _ = envelope_lag(x, shifted, SR)
+    assert 0.0 < abs(lag) < 0.01
+
+
 def test_check_drift_on_unrelated_recordings_correlates_badly():
     a = take([3.0] * 6, seed=1)
     b = take([2.0, 4.0, 1.5, 3.5, 2.5, 3.0], seed=400)
