@@ -462,7 +462,10 @@ def _wer(value: float, ci: Optional[Tuple[float, float]]) -> str:
 
 
 def render(
-    systems: Sequence[SystemScore], rows: Sequence[dict], label: str = ""
+    systems: Sequence[SystemScore],
+    rows: Sequence[dict],
+    label: str = "",
+    draws: int = 0,
 ) -> str:
     """The pilot report, as markdown."""
     n_repair = sum(1 for r in rows if r["category"] in SELF_CORRECTION)
@@ -511,13 +514,22 @@ def render(
         "`evaluate.repair_resolved` (not the headline)",
         [str(s.legacy_repair) for s in systems],
     )
+    widths = [
+        s.buckets[b].hi - s.buckets[b].lo
+        for s in systems for b in BUCKETS
+        if s.buckets[b].lo is not None
+    ]
+    spread = (
+        f" The bucket intervals here span {min(widths):.2f} to {max(widths):.2f}."
+        if widths else ""
+    )
     out += [
         "",
         "Counts are the headline and the bracketed ranges are 95% percentile "
-        "bootstrap intervals over 2000 resamples of the **lines**. Thirty lines "
-        "cannot support a strong claim about anything; most of these intervals "
-        "are a third of the scale wide, and two systems whose intervals overlap "
-        "are not separated by this pilot.",
+        + (f"bootstrap intervals over {draws} resamples " if draws else "bootstrap intervals ")
+        + f"of the **lines**. {len(rows)} lines cannot support a strong claim about "
+        "anything, and two systems whose intervals overlap are not separated by "
+        "this pilot." + spread,
         "",
         "The last row is what `mend.evaluate.repair_resolved` would have said. It "
         "treats any missing gold word as a cleanup failure, so every word Whisper "
@@ -634,7 +646,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             )
         )
 
-    report = render(systems, rows, args.label)
+    report = render(systems, rows, args.label, args.bootstrap)
     print(report)
 
     args.out.mkdir(parents=True, exist_ok=True)

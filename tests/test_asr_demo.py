@@ -104,3 +104,21 @@ def test_the_report_states_its_own_sample_size():
     assert "16 carry a self-correction" in table
     assert "10 carry a price" in table
     assert "cannot support a strong claim" in table
+
+
+def test_the_report_states_the_resamples_it_actually_ran():
+    """It said "2000 resamples" whatever --bootstrap was given."""
+    rows = [json.loads(l) for l in SCRIPT.read_text().splitlines() if l.strip()]
+    said = [r["disfluent"] for r in rows]
+    systems = [score_system("x", rows, said, said, draws=200)]
+    table = render(systems, rows, draws=200)
+    assert "200 resamples" in table
+    assert "2000 resamples" not in table
+
+
+def test_the_report_measures_its_interval_width_instead_of_asserting_it():
+    rows = [json.loads(l) for l in SCRIPT.read_text().splitlines() if l.strip()]
+    said = [r["disfluent"] for r in rows]
+    systems = [score_system("x", rows, said, said, draws=200)]
+    table = render(systems, rows, draws=200)
+    assert "bucket intervals here span" in table
