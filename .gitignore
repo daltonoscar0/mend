@@ -8,6 +8,29 @@ __pycache__/
 data/*.jsonl
 !data/hard_set.jsonl
 
+# ASR pilot recordings. These carry another person's voice and whatever the
+# television was saying in the next room, so no audio and nothing derived
+# sample-by-sample from it goes into the repository. The script, the segment
+# boundaries and the written report do.
+# (the raw directory itself is not excluded, so its README stays tracked and a
+# visitor finds out where the recordings go)
+data/asr/raw/*
+!data/asr/raw/README.md
+data/asr/wav/
+data/asr/dryrun/
+*.wav
+*.m4a
+*.mp3
+*.aac
+*.caf
+*.flac
+*.ogg
+*.aiff
+# Whisper output can pick up the television as well as the speakers, so the
+# raw transcripts stay local. outputs/asr_pilot.md is the curated result and is
+# tracked; see the note at the top of mend/asr_eval.py.
+outputs/asr/
+
 # training artifacts
 outputs/checkpoints/
 outputs/model*
