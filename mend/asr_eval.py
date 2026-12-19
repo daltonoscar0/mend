@@ -188,9 +188,21 @@ def classify(row: dict, transcript: str, output: str) -> Tuple[str, str]:
 
     rep_in_t = _surviving(t, rep_only, gold)
     if not rep_in_t:
-        return "resolved_by_whisper", (
-            "the transcript already has no " + ", ".join(sorted(rep_only))
-        )
+        why = "the transcript already has no " + ", ".join(sorted(rep_only))
+        # Whisper *mishearing* the abandoned word looks exactly like Whisper
+        # *removing* it: either way the word is not in the transcript. The one
+        # clue available from text alone is that a recogniser which dropped the
+        # abandoned attempt usually drops its editing phrase too, so an
+        # editing phrase left standing means the structure survived and only
+        # the word changed. Flagged rather than re-bucketed, because the
+        # transcript cannot settle it -- the recording can.
+        editing = canon_counts(row.get("interregnum") or "")
+        if editing and not _missing(t, editing):
+            why += (
+                "; but the editing phrase is still there, so Whisper may have "
+                "misheard the abandoned words rather than dropped them -- check by ear"
+            )
+        return "resolved_by_whisper", why
 
     rep_in_m = _surviving(m, rep_only, gold)
     missing_from_m = _missing(m, fix_only)
@@ -531,7 +543,8 @@ def render_lines(systems: Sequence[SystemScore], rows: Sequence[dict]) -> str:
             ls = system.lines[i]
             out.append(f"--- {system.label}")
             out.append(f"asr   {ls.transcript}")
-            out.append(f"mend  {ls.output}")
+            if system.has_cleanup:
+                out.append(f"mend  {ls.output}")
             notes = []
             if ls.bucket:
                 notes.append(f"{BUCKET_LABELS[ls.bucket]} ({ls.bucket_detail})")

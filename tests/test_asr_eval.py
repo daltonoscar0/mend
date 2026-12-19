@@ -113,6 +113,33 @@ def test_a_mishearing_is_charged_to_the_recogniser():
     assert "12000" in why
 
 
+def test_a_tidied_transcript_is_credited_without_a_warning():
+    _, why = classify(
+        row(),
+        transcript="It comes out to $12,000.",
+        output="It comes out to twelve thousand.",
+    )
+    assert "check by ear" not in why
+
+
+def test_a_mishearing_dressed_as_a_tidy_up_is_flagged():
+    """Whisper mishearing the abandoned word looks like Whisper removing it.
+
+    "ten thousand, no wait, twelve thousand" heard as "$12,000, no wait,
+    $12,000" has no abandoned material left in the transcript, so the bucket
+    logic credits Whisper -- but the editing phrase is still standing, which
+    means the structure survived and only the word changed. Text cannot settle
+    it, so it is flagged for the by-ear review rather than re-bucketed.
+    """
+    bucket, why = classify(
+        row(),
+        transcript="It comes out to $12,000, no wait, $12,000.",
+        output="It comes out to twelve thousand.",
+    )
+    assert bucket == "resolved_by_whisper"
+    assert "check by ear" in why
+
+
 def test_the_buckets_are_exhaustive_and_exclusive(script):
     """Every self-correction line gets exactly one bucket, whatever comes back."""
     outputs = [
