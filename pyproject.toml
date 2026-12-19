@@ -21,6 +21,11 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest==8.4.*"]
+# The ASR pilot. Whisper rides on the `transformers` already pinned above, and
+# the audio work is ffmpeg (external) plus the standard library's `wave`, so
+# the only new Python dependency is the Hub client used to fetch the published
+# cleanup model. ffmpeg is not installable from here: `brew install ffmpeg`.
+asr = ["huggingface-hub==0.36.*"]
 
 [project.urls]
 Homepage = "https://github.com/daltonoscar0/mend"
@@ -28,6 +33,7 @@ Source = "https://github.com/daltonoscar0/mend"
 
 [project.scripts]
 mend-clean = "mend.clean:main"
+mend-asr-demo = "mend.asr_demo:main"
 
 [build-system]
 requires = ["setuptools>=77"]  # PEP 639 licence metadata
