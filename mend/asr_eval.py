@@ -188,18 +188,43 @@ def classify(row: dict, transcript: str, output: str) -> Tuple[str, str]:
 
     rep_in_t = _surviving(t, rep_only, gold)
     if not rep_in_t:
+        # Whisper *mishearing* the abandoned attempt looks exactly like Whisper
+        # *removing* it: either way the word is not in the transcript, and
+        # crediting the recogniser for a tidy-up it never performed would move a
+        # failure into the one bucket that counts as a success.
+        #
+        # On a price line the question is decidable, because the script records
+        # every value the speaker uttered. A number in the transcript that is in
+        # neither list was not said by anybody, so the abandoned attempt was
+        # transformed rather than dropped -- "fifteen thousand" transcribed as
+        # "115,000" leaves no token 15000 while leaving the abandoned amount
+        # very much present. That is a mishearing, and it belongs in the
+        # mishearing bucket.
+        spoken_values = set(row["prices"]) | set(row["prices_abandoned"])
+        if spoken_values:
+            stray = [v for v in numeric_values(transcript) if v not in spoken_values]
+            if stray:
+                return "lost_to_asr", (
+                    "the abandoned " + ", ".join(sorted(rep_only))
+                    + " is not in the transcript, but " + ", ".join(sorted(set(stray)))
+                    + " is, and nobody said that -- the recogniser reshaped the "
+                    "abandoned attempt rather than dropping it"
+                )
+
         why = "the transcript already has no " + ", ".join(sorted(rep_only))
-        # Whisper *mishearing* the abandoned word looks exactly like Whisper
-        # *removing* it: either way the word is not in the transcript. The one
-        # clue available from text alone is that a recogniser which dropped the
-        # abandoned attempt usually drops its editing phrase too, so an
-        # editing phrase left standing means the structure survived and only
-        # the word changed. Flagged rather than re-bucketed, because the
-        # transcript cannot settle it -- the recording can.
+        # On a word repair there is no equivalent test, so the weaker clue has
+        # to do: a recogniser that really dropped the abandoned attempt usually
+        # drops its editing phrase with it. Any surviving part of that phrase is
+        # enough to be worth an ear -- requiring the whole phrase missed
+        # "no wait" transcribed as "no way", which is exactly the case where the
+        # abandoned words were mangled rather than removed. Flagged rather than
+        # re-bucketed: the transcript cannot settle it, the recording can.
         editing = canon_counts(row.get("interregnum") or "")
-        if editing and not _missing(t, editing):
+        surviving_editing = {w for w in editing if t.get(w, 0) > gold.get(w, 0)}
+        if surviving_editing:
             why += (
-                "; but the editing phrase is still there, so Whisper may have "
+                "; but " + ", ".join(sorted(surviving_editing))
+                + " of the editing phrase is still there, so Whisper may have "
                 "misheard the abandoned words rather than dropped them -- check by ear"
             )
         return "resolved_by_whisper", why

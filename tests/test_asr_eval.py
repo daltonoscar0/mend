@@ -383,3 +383,68 @@ def test_score_system_with_no_cleanup_at_all(script):
     assert result.prices.k == 0
     assert result.deleted_good == 0
     assert result.asr_wer == 0.0
+
+
+# --------------------------------------------------------------------------
+# a reshaped reparandum is a mishearing, not a tidy-up
+# --------------------------------------------------------------------------
+
+
+def test_a_misheard_abandoned_price_is_not_credited_to_whisper(script):
+    """The bug the dry run's far recording exposed.
+
+    Whisper heard "fifteen thousand" as "115,000". The token 15000 is therefore
+    absent, which used to read as "Whisper removed the abandoned attempt" -- the
+    one bucket that counts as a success -- while the abandoned amount was
+    sitting in the transcript the whole time, merely misspelled.
+    """
+    r = script["L16"]
+    bucket, why = classify(r, "Our last quote 115,000 no way 13,500", "Our last quote was 13,500.")
+    assert bucket == "lost_to_asr"
+    assert "115000" in why
+    assert "nobody said that" in why
+
+
+def test_a_genuine_tidy_up_is_still_credited(script):
+    """The fix must not swallow the case it is meant to leave alone."""
+    r = script["L16"]
+    bucket, _ = classify(r, "Our last quote was $13,500.", "Our last quote was thirteen thousand five hundred.")
+    assert bucket == "resolved_by_whisper"
+
+
+def test_the_currency_word_is_not_mistaken_for_a_stray_number(script):
+    """canonical_numbers turns "$13,500" into "13500 dollars" by design.
+
+    The stray test reads numeric values only, so its own canonicalisation
+    artifact cannot trip it.
+    """
+    r = script["L16"]
+    bucket, _ = classify(r, "Our last quote was $13,500 even.", "Our last quote was 13,500.")
+    assert bucket == "resolved_by_whisper"
+
+
+def test_a_partly_mangled_editing_phrase_still_raises_the_flag(script):
+    """"no wait" came back as "no way", and requiring the whole phrase missed it."""
+    r = script["L20"]
+    bucket, why = classify(
+        r, "Could we pay by tax? I mean, could we pay by card?", "Could we pay by card?"
+    )
+    assert bucket == "resolved_by_whisper"
+    assert "check by ear" in why
+
+
+def test_a_word_repair_has_no_mechanical_mishearing_test(script):
+    """Documented asymmetry: price lines are decidable, word lines get a flag.
+
+    The script records every number the speaker said, so a number nobody said is
+    proof of a mishearing. There is no equivalent for words, so a word repair
+    whose reparandum was misheard stays in resolved_by_whisper with a warning
+    attached, for the by-ear review to settle.
+    """
+    r = script["L23"]
+    bucket, why = classify(
+        r, "We'd run the new line through the garbage I mean through the basement",
+        "We'd run the new line through the basement.",
+    )
+    assert bucket == "resolved_by_whisper"
+    assert "check by ear" in why
