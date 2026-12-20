@@ -17,6 +17,7 @@ import pytest
 
 from mend.asr_eval import SELF_CORRECTION, discriminating
 from mend.asr_numbers import canonical_numbers
+from mend.asr_script import render_sheet
 from mend.evaluate import word_tokens
 
 SCRIPT = Path(__file__).resolve().parents[1] / "data" / "asr" / "script.jsonl"
@@ -183,18 +184,37 @@ def test_price_repairs_are_distinguished_by_their_numbers(rows):
         )
 
 
-def test_the_large_print_sheet_matches_the_reference(rows):
+def test_the_large_print_sheet_is_exactly_what_the_reference_renders(rows):
     """What the speakers read and what the scorer compares against are one thing.
 
     If these two drift, every line is scored against words nobody said, and
-    nothing else in the pilot would notice.
+    nothing else in the pilot would notice. Re-rendering and comparing byte for
+    byte is stricter than checking that each line appears somewhere: it also
+    catches a line left behind on the sheet after being edited in the reference,
+    which substring matching cannot see.
     """
+    assert LARGE_PRINT.read_text() == render_sheet(rows), (
+        "data/asr/script.md is stale; run `python -m mend.asr_script`"
+    )
+
+
+def test_the_sheet_has_one_heading_per_line(rows):
     sheet = LARGE_PRINT.read_text()
-    for row in rows:
-        assert f"# {row['disfluent']}\n" in sheet, f"{row['id']} not on the sheet"
-        assert f"### {row['id']} " in sheet, f"{row['id']} has no heading"
     headings = sum(1 for line in sheet.splitlines() if line.startswith("### "))
     assert headings == len(rows)
+    for row in rows:
+        assert f"### {row['id']} " in sheet, f"{row['id']} has no heading"
+
+
+def test_the_sheet_does_not_tell_the_reader_where_the_repair_is(rows):
+    """A speaker who can see which words are the reparandum reads them differently."""
+    sheet = LARGE_PRINT.read_text()
+    for field in ("reparandum", "repair"):
+        for row in rows:
+            if row[field] and row[field] != row["disfluent"]:
+                assert f"{field}: {row[field]}" not in sheet
+    assert "reparandum" not in sheet.lower()
+    assert "prices_abandoned" not in sheet
 
 
 def test_canonicalisation_does_not_merge_across_the_editing_phrase(rows):

@@ -1,4 +1,4 @@
-# Reading script — in-home HVAC sales visit
+# Reading script -- in-home HVAC sales visit
 
 **30 lines. Read the big text exactly as written, including every "um", "no wait"
 and "sorry".** Those are the whole point; a line read tidily is a line lost.
@@ -10,7 +10,7 @@ boundaries from those gaps and will not guess if it cannot.
 That clap is the only thing tying the two recordings together.
 
 * **REP** and **HOME** alternate. Each reads only their own lines.
-* Do not correct a fluffed line mid-take — pause, and read the whole line again.
+* Do not correct a fluffed line mid-take -- pause, and read the whole line again.
   Note which lines you re-read; the pilot needs to know.
 * Normal speaking voice, normal pace. Do not slow down for the microphone.
 
@@ -54,7 +54,7 @@ That clap is the only thing tying the two recordings together.
 
 ### L07 · REP
 
-# that model sounds like a fridge humming no louder than that
+# that model is about as loud as a fridge humming
 
 ---
 
@@ -186,7 +186,7 @@ That clap is the only thing tying the two recordings together.
 
 ### L29 · REP
 
-# uh i'll leave the paperwork with you like and you can call me
+# uh i'll leave the paperwork with you and like you can call me whenever
 
 ---
 
