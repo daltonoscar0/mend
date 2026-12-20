@@ -68,7 +68,9 @@ def transcribe_file(
         wav = to_wav(audio, Path(tmp) / "demo.wav")
         samples, sr = read_wav(wav)
     model, processor, dev = load_asr(asr_model, device)
-    return transcribe(model, processor, dev, [samples], sr, batch=1, progress=False)[0]
+    return transcribe(
+        model, processor, dev, [samples], sr, batch=1, progress=False, model_id=asr_model
+    )[0]
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:

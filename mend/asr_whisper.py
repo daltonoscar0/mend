@@ -24,7 +24,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from mend.asr_audio import Segment, read_wav, read_segments_tsv
 
@@ -49,6 +49,31 @@ def load_asr(model_id: str = DEFAULT_ASR_MODEL, device: Optional[str] = None):
     return model, processor, device
 
 
+def language_kwargs(generation_config, model_id: str = "") -> Dict[str, str]:
+    """``language``/``task`` for a multilingual checkpoint, nothing for an English one.
+
+    Whisper's multilingual checkpoints need to be told the language or they will
+    guess it, and a guess is one more thing that could differ between the close
+    and far recordings of the same sentence. The English-only ``.en``
+    checkpoints raise ``ValueError: Cannot specify 'task' or 'language' for an
+    English-only model`` if told anyway -- so the flag that exists to let a
+    smaller model be substituted would crash on precisely the models someone
+    reaches for to go faster.
+
+    ``is_multilingual`` on the generation config is the authoritative signal.
+    When a checkpoint does not carry one, the ``.en`` suffix is the convention,
+    and anything else is assumed multilingual: forcing English on a model that
+    turns out to be English-only fails loudly, while *not* forcing it on a
+    multilingual model fails silently, and a loud failure is the better default.
+    """
+    multilingual = getattr(generation_config, "is_multilingual", None)
+    if multilingual is None:
+        multilingual = not model_id.endswith(".en")
+    if not multilingual:
+        return {}
+    return {"language": "en", "task": "transcribe"}
+
+
 def transcribe(
     model,
     processor,
@@ -57,9 +82,12 @@ def transcribe(
     sample_rate: int = 16000,
     batch: int = 4,
     progress: bool = True,
+    model_id: str = "",
 ) -> List[str]:
     """Greedy English transcription of each clip, raw and unmodified."""
     import torch
+
+    forced = language_kwargs(model.generation_config, model_id)
 
     out: List[str] = []
     for i in range(0, len(clips), batch):
@@ -76,8 +104,7 @@ def transcribe(
         }
         ids = model.generate(
             **inputs,
-            language="en",
-            task="transcribe",
+            **forced,
             do_sample=False,
             num_beams=1,
             max_new_tokens=160,
@@ -122,10 +149,11 @@ def transcribe_recording(
     processor,
     device: str,
     batch: int = 4,
+    model_id: str = "",
 ) -> List[dict]:
     samples, sr = read_wav(wav)
     clips = cut(samples, sr, clap_sample, [s for _, s in segments])
-    texts = transcribe(model, processor, device, clips, sr, batch)
+    texts = transcribe(model, processor, device, clips, sr, batch, model_id=model_id)
     return [
         {
             "id": sid,
@@ -174,7 +202,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(f"  {name}: {info['wav']}", file=sys.stderr)
         rows = transcribe_recording(
             Path(info["wav"]), int(info["sample"]), segments,
-            model, processor, device, args.batch,
+            model, processor, device, args.batch, args.asr_model,
         )
         dest = args.out / f"transcript_{name}.jsonl"
         with dest.open("w", encoding="utf-8") as fh:

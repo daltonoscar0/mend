@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 
 from mend.asr_audio import Segment
-from mend.asr_whisper import DEFAULT_ASR_MODEL, cut
+from mend.asr_whisper import DEFAULT_ASR_MODEL, cut, language_kwargs
 
 SR = 16000
 
@@ -84,3 +84,52 @@ def test_clips_are_float32_whatever_went_in():
 
 def test_the_default_model_is_the_one_the_brief_names():
     assert DEFAULT_ASR_MODEL == "openai/whisper-large-v3-turbo"
+
+
+# --------------------------------------------------------------------------
+# which checkpoints may be told what language to expect
+# --------------------------------------------------------------------------
+
+
+class _Config:
+    def __init__(self, **kw):
+        for key, value in kw.items():
+            setattr(self, key, value)
+
+
+def test_a_multilingual_checkpoint_is_told_to_expect_english():
+    forced = language_kwargs(_Config(is_multilingual=True), "openai/whisper-large-v3-turbo")
+    assert forced == {"language": "en", "task": "transcribe"}
+
+
+def test_an_english_only_checkpoint_is_told_nothing():
+    """It raises ValueError if told, which crashed the dry run.
+
+    The --asr-model flag exists so a smaller model can be substituted, and the
+    smaller models someone reaches for are exactly the `.en` ones.
+    """
+    assert language_kwargs(_Config(is_multilingual=False), "openai/whisper-base.en") == {}
+
+
+def test_a_checkpoint_with_no_signal_falls_back_to_the_name():
+    assert language_kwargs(_Config(), "openai/whisper-small.en") == {}
+    assert language_kwargs(_Config(), "openai/whisper-small") == {
+        "language": "en", "task": "transcribe"
+    }
+
+
+def test_the_config_wins_over_the_name():
+    """A fine-tune can be renamed; the generation config is authoritative."""
+    assert language_kwargs(_Config(is_multilingual=True), "someone/my-whisper.en") == {
+        "language": "en", "task": "transcribe"
+    }
+    assert language_kwargs(_Config(is_multilingual=False), "someone/my-whisper") == {}
+
+
+def test_an_unknown_checkpoint_defaults_to_forcing_english():
+    """Forcing English on an English-only model fails loudly; not forcing it on
+    a multilingual one fails silently, by letting the model guess a language
+    that could differ between the two recordings of the same sentence."""
+    assert language_kwargs(_Config(), "someone/unlabelled-whisper") == {
+        "language": "en", "task": "transcribe"
+    }
