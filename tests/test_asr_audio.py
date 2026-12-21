@@ -333,3 +333,56 @@ def test_a_backwards_boundary_is_rejected(tmp_path):
 def test_writing_refuses_a_mismatched_id_list(tmp_path):
     with pytest.raises(ValueError):
         write_segments_tsv(tmp_path / "s.tsv", [Segment(0, 1)], ["L01", "L02"])
+
+
+# --------------------------------------------------------------------------
+# telling the detector roughly where the clap is
+# --------------------------------------------------------------------------
+
+
+def test_without_a_hint_a_louder_rustle_wins():
+    """The failure the hint exists to prevent, demonstrated.
+
+    Fabric against a pocket microphone is a broadband transient too, and
+    "loudest thing early on" picks it. Aligning on it would tie the two
+    recordings together on an event that happened in only one of them.
+    """
+    x = np.concatenate([
+        silence(3.0), clap(0.99),          # the rustle, louder
+        silence(4.0), clap(0.40),          # the real clap, quieter
+        silence(2.0), speech(3.0),
+    ])
+    assert find_clap(x, SR).seconds == pytest.approx(3.0, abs=0.05)
+
+
+def test_a_hint_finds_the_quieter_clap_at_the_time_given():
+    x = np.concatenate([
+        silence(3.0), clap(0.99),
+        silence(4.0), clap(0.40),
+        silence(2.0), speech(3.0),
+    ])
+    found = find_clap(x, SR, expect=7.1, tolerance=1.5)
+    assert found.seconds == pytest.approx(7.03, abs=0.1)
+
+
+def test_the_hint_window_is_respected_on_both_sides():
+    x = np.concatenate([silence(3.0), clap(0.99), silence(4.0), clap(0.40), silence(3.0)])
+    # a window that excludes the loud one must not reach back for it
+    found = find_clap(x, SR, expect=7.0, tolerance=1.0)
+    assert 6.0 <= found.seconds <= 8.0
+
+
+def test_prominence_is_measured_against_the_recording_not_the_window():
+    """A two-second window is mostly clap, so its own median is the clap.
+
+    Measured that way a clean clap looks unremarkable, and the CLI's "this may
+    be a door rather than the clap" warning would fire on every hinted run.
+    """
+    x = np.concatenate([silence(3.0), clap(0.99), silence(4.0), clap(0.60), silence(3.0)])
+    hinted = find_clap(x, SR, expect=7.0, tolerance=1.0)
+    assert hinted.prominence_db > 20
+
+
+def test_a_hint_past_the_end_of_the_recording_is_an_error():
+    with pytest.raises(SystemExit):
+        find_clap(take([3.0, 3.0]), SR, expect=500.0, tolerance=1.0)

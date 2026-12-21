@@ -155,11 +155,38 @@ class Clap:
     prominence_db: float
 
 
-def find_clap(x: "np.ndarray", sr: int, search: float = 30.0) -> Clap:
-    """Locate the alignment clap in the first ``search`` seconds."""
+def find_clap(
+    x: "np.ndarray",
+    sr: int,
+    search: float = 30.0,
+    expect: Optional[float] = None,
+    tolerance: float = 2.0,
+) -> Clap:
+    """Locate the alignment clap in the first ``search`` seconds.
+
+    ``expect`` narrows the hunt to ``expect ± tolerance`` seconds. A pocket
+    recording can easily contain something louder than the clap -- fabric
+    against the microphone is a broadband transient too -- and "the loudest
+    thing early on" then picks the rustle, aligning the two recordings on an
+    event that happened in only one of them. When the operator knows roughly
+    when the clap was, saying so is better than any heuristic: it is information
+    about the recording, not a threshold tuned until the answer looks right.
+    """
     import numpy as np
 
-    window = x[: int(search * sr)]
+    offset = 0
+    if expect is not None:
+        lo = max(0.0, expect - tolerance)
+        hi = expect + tolerance
+        offset = int(lo * sr)
+        window = x[offset : int(hi * sr)]
+        if len(window) == 0:
+            raise SystemExit(
+                f"no audio near {expect:.1f}s; the recording is "
+                f"{len(x) / sr:.1f}s long"
+            )
+    else:
+        window = x[: int(search * sr)]
     peaks = frame_peak(window, sr)
     if len(peaks) == 0:
         raise SystemExit("recording is shorter than one analysis frame")
@@ -173,12 +200,17 @@ def find_clap(x: "np.ndarray", sr: int, search: float = 30.0) -> Clap:
     threshold = top * (10 ** (-6.0 / 20.0))
     onset = int(np.argmax(peaks >= threshold))
 
-    typical = float(np.median(peaks)) or 1e-6
-    prominence = 20.0 * math.log10(top / typical)
+    # Prominence is measured against the surrounding minutes, not against the
+    # search window. A window narrowed to a couple of seconds contains little
+    # but the clap, so its own median would be the clap, and every clap would
+    # look unremarkable however cleanly it stands out from the recording.
+    reference = frame_peak(x[: int(max(search, 30.0) * sr)], sr)
+    typical = float(np.median(reference)) if len(reference) else 0.0
+    prominence = 20.0 * math.log10(top / (typical or 1e-6))
 
     # refine to the sample where the transient actually starts
-    start = frame_to_sample(onset, sr)
-    stop = min(len(x), frame_to_sample(onset + 2, sr))
+    start = offset + frame_to_sample(onset, sr)
+    stop = min(len(x), start + frame_to_sample(2, sr))
     local = np.abs(x[start:stop])
     if len(local):
         above = np.nonzero(local >= top * 0.3)[0]
@@ -477,6 +509,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--pad", type=float, default=0.15)
     ap.add_argument("--clap-search", dest="clap_search", type=float, default=30.0)
     ap.add_argument(
+        "--clap-close", dest="clap_close", type=float, default=None,
+        help="roughly when the clap is in the close recording, in seconds",
+    )
+    ap.add_argument(
+        "--clap-far", dest="clap_far", type=float, default=None,
+        help="the same for the far one; use it when something louder than "
+             "the clap (a pocket rustle) comes first",
+    )
+    ap.add_argument(
+        "--clap-tolerance", dest="clap_tolerance", type=float, default=2.0,
+        help="how far either side of those times to hunt",
+    )
+    ap.add_argument(
         "--force", action="store_true", help="overwrite an edited segments.tsv"
     )
     args = ap.parse_args(argv)
@@ -496,8 +541,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     far, sr_far = read_wav(far_wav)
     assert sr == sr_far == SAMPLE_RATE
 
-    clap_c = find_clap(close, sr, args.clap_search)
-    clap_f = find_clap(far, sr, args.clap_search)
+    clap_c = find_clap(
+        close, sr, args.clap_search, args.clap_close, args.clap_tolerance
+    )
+    clap_f = find_clap(far, sr, args.clap_search, args.clap_far, args.clap_tolerance)
     print(
         f"clap: close {clap_c.seconds:.3f}s (+{clap_c.prominence_db:.0f} dB), "
         f"far {clap_f.seconds:.3f}s (+{clap_f.prominence_db:.0f} dB), "
