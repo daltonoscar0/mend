@@ -1,0 +1,38 @@
+# Line boundaries for the ASR pilot, in seconds measured from the clap in each
+# recording. The same numbers are applied to both devices, which is what makes
+# the two transcripts comparable line by line.
+#
+# This file is meant to be edited. If a boundary is wrong, fix start/end here
+# and re-run transcription; nothing downstream re-detects them. Keep one row
+# per script line, in script order, and keep the ids.
+index	id	start	end	duration
+1	L01	1.242	3.722	2.480
+2	L02	3.782	6.462	2.680
+3	L03	6.582	10.732	4.150
+4	L04	10.732	15.162	4.430
+5	L05	15.182	19.742	4.560
+6	L06	19.942	23.322	3.380
+7	L07	23.542	26.232	2.690
+8	L08	26.232	31.642	5.410
+9	L09	31.642	35.302	3.660
+10	L10	36.042	40.002	3.960
+11	L11	40.162	44.262	4.100
+12	L12	44.262	48.642	4.380
+13	L13	48.862	52.732	3.870
+14	L14	52.732	58.152	5.420
+15	L15	58.152	61.292	3.140
+16	L16	61.292	66.622	5.330
+17	L17	66.622	69.762	3.140
+18	L18	69.762	73.122	3.360
+19	L19	73.802	78.102	4.300
+20	L20	78.102	81.902	3.800
+21	L21	82.062	87.502	5.440
+22	L22	87.722	91.822	4.100
+23	L23	92.382	95.962	3.580
+24	L24	96.942	100.092	3.150
+25	L25	100.092	103.942	3.850
+26	L26	104.062	107.422	3.360
+27	L27	107.462	110.912	3.450
+28	L28	110.912	116.142	5.230
+29	L29	116.542	120.592	4.050
+30	L30	120.592	123.822	3.230

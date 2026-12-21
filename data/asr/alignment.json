@@ -1,0 +1,153 @@
+{
+  "sample_rate": 16000,
+  "method": "whisper word timestamps aligned to the script",
+  "asr_model": "openai/whisper-large-v3-turbo",
+  "close": {
+    "source": "data/asr/raw/close.m4a",
+    "wav": "data/asr/wav/close.wav",
+    "sample": 211326,
+    "seconds": 13.207875,
+    "peak": 0.963775634765625,
+    "prominence_db": 35.8883583664279
+  },
+  "far": {
+    "source": "data/asr/raw/far.m4a",
+    "wav": "data/asr/wav/far.wav",
+    "sample": 164290,
+    "seconds": 10.268125,
+    "peak": 0.88092041015625,
+    "prominence_db": 33.65919569793793
+  },
+  "drift": {
+    "lag_start": 0.0008123610858738525,
+    "lag_end": -0.00032732617327006644,
+    "corr_start": 0.9519633575728528,
+    "corr_end": 0.9074534283916623,
+    "span": 125.032125,
+    "baseline": 95.032125,
+    "drift": -0.001139687259143919,
+    "ppm": -11.992652580839573
+  },
+  "coverage": {
+    "L01": {
+      "matched": 7,
+      "words": 8
+    },
+    "L02": {
+      "matched": 9,
+      "words": 9
+    },
+    "L03": {
+      "matched": 12,
+      "words": 12
+    },
+    "L04": {
+      "matched": 12,
+      "words": 12
+    },
+    "L05": {
+      "matched": 8,
+      "words": 8
+    },
+    "L06": {
+      "matched": 10,
+      "words": 12
+    },
+    "L07": {
+      "matched": 9,
+      "words": 10
+    },
+    "L08": {
+      "matched": 8,
+      "words": 10
+    },
+    "L09": {
+      "matched": 11,
+      "words": 11
+    },
+    "L10": {
+      "matched": 8,
+      "words": 8
+    },
+    "L11": {
+      "matched": 11,
+      "words": 11
+    },
+    "L12": {
+      "matched": 10,
+      "words": 11
+    },
+    "L13": {
+      "matched": 10,
+      "words": 11
+    },
+    "L14": {
+      "matched": 14,
+      "words": 14
+    },
+    "L15": {
+      "matched": 12,
+      "words": 12
+    },
+    "L16": {
+      "matched": 8,
+      "words": 8
+    },
+    "L17": {
+      "matched": 11,
+      "words": 12
+    },
+    "L18": {
+      "matched": 10,
+      "words": 10
+    },
+    "L19": {
+      "matched": 12,
+      "words": 12
+    },
+    "L20": {
+      "matched": 10,
+      "words": 12
+    },
+    "L21": {
+      "matched": 12,
+      "words": 12
+    },
+    "L22": {
+      "matched": 13,
+      "words": 13
+    },
+    "L23": {
+      "matched": 13,
+      "words": 13
+    },
+    "L24": {
+      "matched": 10,
+      "words": 11
+    },
+    "L25": {
+      "matched": 10,
+      "words": 12
+    },
+    "L26": {
+      "matched": 7,
+      "words": 7
+    },
+    "L27": {
+      "matched": 12,
+      "words": 12
+    },
+    "L28": {
+      "matched": 12,
+      "words": 12
+    },
+    "L29": {
+      "matched": 13,
+      "words": 14
+    },
+    "L30": {
+      "matched": 11,
+      "words": 11
+    }
+  }
+}

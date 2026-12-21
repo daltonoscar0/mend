@@ -43,7 +43,13 @@ def load_asr(model_id: str = DEFAULT_ASR_MODEL, device: Optional[str] = None):
     # model family before, and on CPU it is slower, so both stay in fp32.
     dtype = torch.float16 if device == "cuda" else torch.float32
     processor = AutoProcessor.from_pretrained(model_id)
-    model = AutoModelForSpeechSeq2Seq.from_pretrained(model_id, dtype=dtype)
+    # Whisper pads every clip to 30 seconds, so a three-second line still costs
+    # 1500 encoder positions and the eager attention path materialises the full
+    # quadratic matrix over them. That asked 19 GiB of an MPS device in the
+    # alignment pass; scaled dot-product attention never materialises it.
+    model = AutoModelForSpeechSeq2Seq.from_pretrained(
+        model_id, dtype=dtype, attn_implementation="sdpa"
+    )
     model.to(device).eval()
     torch.set_grad_enabled(False)
     return model, processor, device
@@ -174,7 +180,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         help="any Whisper checkpoint on the Hub",
     )
     ap.add_argument("--device", default=None)
-    ap.add_argument("--batch", type=int, default=4)
+    ap.add_argument("--batch", type=int, default=2)
     ap.add_argument(
         "--devices", nargs="*", default=["close", "far"],
         help="which recordings to transcribe",
