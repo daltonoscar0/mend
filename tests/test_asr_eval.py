@@ -390,19 +390,21 @@ def test_score_system_with_no_cleanup_at_all(script):
 # --------------------------------------------------------------------------
 
 
-def test_a_misheard_abandoned_price_is_not_credited_to_whisper(script):
+def test_a_misheard_abandoned_price_is_always_reported(script):
     """The bug the dry run's far recording exposed.
 
-    Whisper heard "fifteen thousand" as "115,000". The token 15000 is therefore
-    absent, which used to read as "Whisper removed the abandoned attempt" -- the
-    one bucket that counts as a success -- while the abandoned amount was
-    sitting in the transcript the whole time, merely misspelled.
+    Whisper heard "fifteen thousand" as "115,000", so the token 15000 is absent
+    and the line looks as though Whisper removed the abandoned attempt, while
+    the abandoned amount sat in the transcript the whole time, merely misspelled.
+
+    Where it lands depends on what cleanup then did with it -- see the two tests
+    below -- but the stray number is named in the detail either way, so a reader
+    comparing transcript to script is never surprised by it.
     """
     r = script["L16"]
-    bucket, why = classify(r, "Our last quote 115,000 no way 13,500", "Our last quote was 13,500.")
-    assert bucket == "lost_to_asr"
+    _, why = classify(r, "Our last quote 115,000 no way 13,500", "Our last quote was 13,500.")
     assert "115000" in why
-    assert "nobody said that" in why
+    assert "nobody said" in why
 
 
 def test_a_genuine_tidy_up_is_still_credited(script):
@@ -448,3 +450,93 @@ def test_a_word_repair_has_no_mechanical_mishearing_test(script):
     )
     assert bucket == "resolved_by_whisper"
     assert "check by ear" in why
+
+
+def test_a_reshaped_reparandum_that_cleanup_removed_is_not_a_loss(script):
+    """L25 on the real recording, which the first version of this rule got wrong.
+
+    Whisper heard "thirtieth" as "13th". Mend then deleted the 13 and kept the
+    28, so the output is exactly right and the price survived. Calling that
+    `lost_to_asr` contradicts the bucket's own definition -- "no cleanup model
+    could have produced the right answer", except this one did.
+    """
+    r = script["L25"]
+    bucket, why = classify(
+        r,
+        "I could hold this price until the 13th. No, wait, the 28th.",
+        "I could hold this price until the 28th.",
+    )
+    assert bucket == "resolved_by_mend"
+    assert "13" in why  # still reported, so a reader is not surprised by it
+
+
+def test_a_reshaped_reparandum_left_in_place_is_a_cleanup_failure(script):
+    """Not lost_to_asr: the transcript had everything the right answer needs.
+
+    "Our last quote 115,000 no way 13,500" can be cleaned to the gold by
+    deleting the reshaped number and the editing phrase. A model that leaves it
+    in has failed at a job it could have done, so the line is unresolved. An
+    earlier version of this rule sent it to lost_to_asr, which overstated the
+    recogniser's share of the blame -- the mishearing made the line uglier, not
+    unanswerable.
+    """
+    r = script["L16"]
+    bucket, why = classify(
+        r, "Our last quote 115,000 no way 13,500", "Our last quote was 115,000, no way, 13,500."
+    )
+    assert bucket == "unresolved"
+    assert "115000" in why
+    assert "reshaped rather than dropped" in why
+
+
+def test_a_reshaped_reparandum_that_takes_the_correction_with_it(script):
+    r = script["L16"]
+    bucket, why = classify(r, "Our last quote 115,000 no way 13,500", "Our last quote was 115,000.")
+    assert bucket == "unresolved"
+    assert "115000" in why
+
+
+def test_only_a_missing_correction_is_charged_to_the_recogniser(script):
+    """lost_to_asr means exactly one thing: the correction never arrived.
+
+    That is the only case where no cleanup model could have produced the right
+    answer, and keeping the bucket that tight is what stops it absorbing
+    failures that belong to cleanup.
+    """
+    r = script["L16"]
+    bucket, why = classify(
+        r, "Our last quote was 15,000 no wait 30,500", "Our last quote was 30,500."
+    )
+    assert bucket == "lost_to_asr"
+    assert "13500" in why
+
+
+def test_a_number_the_canonicaliser_invents_is_not_a_stray(script):
+    """L21 says "that one", and canonicalisation turns "one" into 1 by design.
+
+    Reading only the two price fields made that look like a number nobody said,
+    and attached a confident, wrong note to a line that was otherwise scored
+    correctly. The baseline is every number in the scripted line.
+    """
+    from mend.asr_eval import reshaped_reparandum
+
+    r = script["L21"]
+    assert reshaped_reparandum(
+        r, "The efficiency rating on that one is 92%. No, 96%."
+    ) == []
+    bucket, why = classify(
+        r,
+        "The efficiency rating on that one is 92%. No, 96%.",
+        "The efficiency rating on that one is 96%.",
+    )
+    assert bucket == "resolved_by_mend"
+    assert "nobody said" not in why
+
+
+def test_a_genuine_stray_is_still_caught_on_the_same_line(script):
+    from mend.asr_eval import reshaped_reparandum
+
+    r = script["L21"]
+    assert reshaped_reparandum(
+        r, "The efficiency rating on that one is 82%. No, 96%."
+    ) == ["82"]

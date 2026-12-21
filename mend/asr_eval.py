@@ -172,8 +172,47 @@ def _missing(counts: Counter, wanted: Counter) -> Counter:
     return out
 
 
+def reshaped_reparandum(row: dict, transcript: str) -> List[str]:
+    """Numbers in the transcript that nobody in the room said.
+
+    On a price line the script records every value uttered, so a number outside
+    both lists is proof the recogniser transformed something rather than hearing
+    it -- "fifteen thousand" written as "115,000", "thirtieth" as "13th". The
+    abandoned attempt is then still in the transcript, wearing a different
+    number, and cleanup still has to remove it.
+
+    There is no equivalent test for a word repair: nothing says which words the
+    speaker could not have used. Those rely on the editing-phrase clue below.
+
+    The baseline is every number in the scripted line, not just the two price
+    fields. Canonicalisation turns "that one" into ``1`` by design, so a line
+    like L21 -- "the efficiency rating on that one is ninety two percent" --
+    puts a ``1`` in the transcript that the price fields know nothing about.
+    Reading the whole scripted line keeps that from being reported as a number
+    nobody said.
+    """
+    spoken = (
+        set(row["prices"])
+        | set(row["prices_abandoned"])
+        | set(numeric_values(row["disfluent"]))
+    )
+    if not spoken:
+        return []
+    return sorted({v for v in numeric_values(transcript) if v not in spoken})
+
+
 def classify(row: dict, transcript: str, output: str) -> Tuple[str, str]:
-    """Put one self-correction line in exactly one bucket, with the reason."""
+    """Put one self-correction line in exactly one bucket, with the reason.
+
+    The order of the questions is the whole design, so it is worth stating:
+
+    1. Did the *correction* reach the transcript? If not, no cleanup model could
+       have produced the right answer, and the line is lost to the recogniser.
+    2. Is the *abandoned* attempt in the transcript -- in its own words, or
+       reshaped into a number nobody said? If not, the recogniser tidied the
+       speech before cleanup saw it.
+    3. Otherwise cleanup had work to do, and either did it or did not.
+    """
     rep_only, fix_only = discriminating(row)
     gold = canon_counts(row["clean"])
     t = canon_counts(transcript)
@@ -186,39 +225,31 @@ def classify(row: dict, transcript: str, output: str) -> Tuple[str, str]:
             + ", ".join(sorted(missing_from_t))
         )
 
-    rep_in_t = _surviving(t, rep_only, gold)
-    if not rep_in_t:
-        # Whisper *mishearing* the abandoned attempt looks exactly like Whisper
-        # *removing* it: either way the word is not in the transcript, and
-        # crediting the recogniser for a tidy-up it never performed would move a
-        # failure into the one bucket that counts as a success.
-        #
-        # On a price line the question is decidable, because the script records
-        # every value the speaker uttered. A number in the transcript that is in
-        # neither list was not said by anybody, so the abandoned attempt was
-        # transformed rather than dropped -- "fifteen thousand" transcribed as
-        # "115,000" leaves no token 15000 while leaving the abandoned amount
-        # very much present. That is a mishearing, and it belongs in the
-        # mishearing bucket.
-        spoken_values = set(row["prices"]) | set(row["prices_abandoned"])
-        if spoken_values:
-            stray = [v for v in numeric_values(transcript) if v not in spoken_values]
-            if stray:
-                return "lost_to_asr", (
-                    "the abandoned " + ", ".join(sorted(rep_only))
-                    + " is not in the transcript, but " + ", ".join(sorted(set(stray)))
-                    + " is, and nobody said that -- the recogniser reshaped the "
-                    "abandoned attempt rather than dropping it"
-                )
+    # The abandoned attempt as the transcript actually renders it. A reshaped
+    # number stands in for the words it replaced: the material is still there to
+    # be removed, so whoever removes it gets the credit and whoever leaves it
+    # gets the failure. Treating a reshaping as a disappearance would credit the
+    # recogniser for a tidy-up it never performed.
+    stray = reshaped_reparandum(row, transcript)
+    abandoned = Counter(rep_only)
+    note = ""
+    if stray:
+        abandoned.update(canon_counts(" ".join(stray)))
+        note = (
+            "; the recogniser wrote " + ", ".join(stray) + ", which nobody said, "
+            "so the abandoned " + ", ".join(sorted(rep_only))
+            + " was reshaped rather than dropped"
+        )
 
+    rep_in_t = _surviving(t, abandoned, gold)
+    if not rep_in_t:
         why = "the transcript already has no " + ", ".join(sorted(rep_only))
-        # On a word repair there is no equivalent test, so the weaker clue has
-        # to do: a recogniser that really dropped the abandoned attempt usually
-        # drops its editing phrase with it. Any surviving part of that phrase is
-        # enough to be worth an ear -- requiring the whole phrase missed
-        # "no wait" transcribed as "no way", which is exactly the case where the
-        # abandoned words were mangled rather than removed. Flagged rather than
-        # re-bucketed: the transcript cannot settle it, the recording can.
+        # A recogniser that really dropped the abandoned attempt usually drops
+        # its editing phrase with it, so any surviving part of that phrase is
+        # worth an ear. Requiring the whole phrase missed "no wait" written as
+        # "no way" -- exactly the case where the words were mangled rather than
+        # removed. Flagged, not re-bucketed: the transcript cannot settle this,
+        # the recording can.
         editing = canon_counts(row.get("interregnum") or "")
         surviving_editing = {w for w in editing if t.get(w, 0) > gold.get(w, 0)}
         if surviving_editing:
@@ -229,20 +260,21 @@ def classify(row: dict, transcript: str, output: str) -> Tuple[str, str]:
             )
         return "resolved_by_whisper", why
 
-    rep_in_m = _surviving(m, rep_only, gold)
+    rep_in_m = _surviving(m, abandoned, gold)
     missing_from_m = _missing(m, fix_only)
     if rep_in_m:
         return "unresolved", (
-            "the abandoned " + ", ".join(sorted(rep_in_m)) + " survives cleanup"
+            "the abandoned " + ", ".join(sorted(rep_in_m)) + " survives cleanup" + note
         )
     if missing_from_m:
         return "unresolved", (
             "cleanup removed the abandoned words and the correction "
             + ", ".join(sorted(missing_from_m))
-            + " with them"
+            + " with them" + note
         )
     return "resolved_by_mend", (
         "cleanup removed " + ", ".join(sorted(rep_in_t)) + " and kept the correction"
+        + note
     )
 
 

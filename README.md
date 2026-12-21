@@ -43,6 +43,49 @@ edited away.
 
 Half of real self-repairs are still unresolved. That is the honest ceiling.
 
+## Real audio pilot
+
+One performance of a 30-line scripted sales visit, two speakers, two devices
+recording at once, a television on in the next room. Whisper transcribes, the
+published mixed model cleans up, nothing was retrained or tuned on the
+recordings. Full write-up in [`outputs/asr_pilot.md`](outputs/asr_pilot.md).
+
+**Spoken prices went from 1 of 10 to 10 of 10.** Whisper transcribes a price
+self-correction faithfully, which means it writes down *both* numbers -- "10,000.
+No wait, 12,000." The final intended price survived unaided on 1 of 10 lines.
+After cleanup all 10 were right, on both recordings.
+
+| | Whisper only | Whisper + Mend | Perfect transcript + Mend |
+|---|---|---|---|
+| self-corrections resolved (of 16) | 0 close, 1 far | **13 close, 12 far** | 10 |
+| prices correct (of 10) | 1 close, 2 far | **10 close, 10 far** | 8 |
+| good words deleted by Mend | -- | 3 of 250 | 3 of 256 |
+| &nbsp;&nbsp;on the 8 control lines | -- | **0 of 79** | 0 of 80 |
+| WER against what was said | 0.067 close, 0.085 far | same | 0.000 |
+
+Two things fall out of that. **A recogniser does not do this job**: Whisper
+resolved almost nothing by itself, because a self-correction transcribed
+faithfully is still a self-correction. And **the controls came through clean** --
+eight lines using *like*, *no* and *wait* literally, and not one word of them was
+deleted.
+
+Mend scores *better* behind Whisper (13 of 16) than on a perfect transcript (10
+of 16), which looks backwards and is not a real effect: Whisper writes "10,000.
+No wait, 12,000." with a sentence boundary and a comma where the script has bare
+lowercase words, and that punctuation makes the repair easier to see. It is a
+reminder that this model was trained on punctuated targets.
+
+It also hurts twice. On L29 it removed the filler *like* and took *you can* with
+it, leaving a fluent, slightly wrong sentence with nothing flagging it; the same
+deletion happens without a microphone involved.
+
+The limits are real: **30 scripted lines, two speakers, one room, one take**.
+Every interval here is about a third of the scale wide, so the counts are the
+result and the ratios are decoration. Read lines have the prosody of reading, not
+of selling. And the far recording was barely worse than the close one (WER 0.085
+against 0.067), so the muffled case this was meant to test was not really
+achieved -- a pocket and a table in one room are much the same microphone.
+
 ## What is here
 
 * `mend/injector.py`, the disfluency injector, structured the way Shriberg
@@ -460,10 +503,14 @@ round, that nothing in the repo had ever been fitted to any part of it.
 
 Real disfluent speech now reaches the model, but only Switchboard telephone
 conversation, and only through a transcriber's annotation conventions; the model
-has been taught where *that* corpus draws the removable line. There is still no
-real ASR output anywhere in the pipeline, the disfluent side is always a
-transcript, never a recognition hypothesis, so it carries none of the substitution
-errors a real recogniser makes. The injector's repairs are still drawn from closed
+has been taught where *that* corpus draws the removable line. Real ASR output
+has now been through the pipeline once, as an evaluation: 30 scripted lines on
+two devices, written up in [`outputs/asr_pilot.md`](outputs/asr_pilot.md). That
+is enough to show the cleanup survives a recogniser's substitution errors on this
+material and not nearly enough to characterise how it behaves on recognition
+hypotheses in general -- one room, one take, two speakers reading. **Training is
+still entirely on transcripts**, so the model has never been fitted to the kinds
+of error a recogniser makes. The injector's repairs are still drawn from closed
 word categories. Cut-off words reach training with their hyphen stripped, so
 nothing distinguishes a fragment from a real word and fragments are unhandled. The surprisal analysis rests
 on 548 real repairs, and every peak position but one holds at nine times the
